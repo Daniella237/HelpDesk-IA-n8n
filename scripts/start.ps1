@@ -1,0 +1,39 @@
+# Start the HelpDesk IA stack (n8n + Postgres + Baserow + Mailpit) on Windows.
+# Creates .env from .env.example on first run, with random secrets.
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '..')
+
+if (-not (Test-Path .env)) {
+    Write-Host 'Creating .env from .env.example (random secrets)'
+    $content = Get-Content .env.example -Raw
+    foreach ($key in 'POSTGRES_PASSWORD', 'N8N_ENCRYPTION_KEY', 'BASEROW_ADMIN_PASSWORD') {
+        $secret = [guid]::NewGuid().ToString('N')
+        $content = $content -replace "(?m)^$key=change-me", "$key=$secret"
+    }
+    [IO.File]::WriteAllText((Join-Path $PWD '.env'), $content)
+}
+
+docker compose up -d
+if ($LASTEXITCODE -ne 0) { throw 'docker compose up failed' }
+
+Write-Host 'Waiting for services to be healthy...'
+for ($i = 0; $i -lt 60; $i++) {
+    $n8n = docker compose ps n8n --format '{{.Health}}'
+    $baserow = docker compose ps baserow --format '{{.Health}}'
+    if ($n8n -eq 'healthy' -and $baserow -eq 'healthy') { break }
+    Start-Sleep -Seconds 5
+}
+
+Write-Host 'Seeding Baserow (idempotent: existing data is kept)...'
+docker compose run --rm seed
+if ($LASTEXITCODE -ne 0) { throw 'Baserow seed failed' }
+# n8n reads the table ids from .env: recreate it if they changed
+docker compose up -d n8n
+
+$envVars = @{}
+Get-Content .env | Where-Object { $_ -match '^\w+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $envVars[$k] = $v }
+Write-Host ''
+Write-Host "n8n      : http://localhost:$($envVars.N8N_PORT)"
+Write-Host "Baserow  : http://localhost:$($envVars.BASEROW_PORT)"
+Write-Host "Mailpit  : http://localhost:$($envVars.MAILPIT_UI_PORT)"
+docker compose ps
