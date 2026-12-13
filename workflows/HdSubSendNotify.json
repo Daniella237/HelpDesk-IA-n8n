@@ -1,0 +1,146 @@
+{
+  "id": "HdSubSendNotify",
+  "name": "SUB - Send Notification",
+  "description": "Sends one HTML e-mail from HELPDESK_SENDER_EMAIL (SMTP credential).\n\nINPUTS (typed):\n- to (string): recipient e-mail\n- subject (string)\n- body_html (string): HTML body\n\nOUTPUT (one item per input item):\n{ sent: boolean, to: string, subject: string, error: string }\n\nA notification is not critical: SMTP errors are retried 3 times then returned as sent=false (onError = continue), the caller decides what to do.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6a1f0c2e-0002-4a51-9a10-000000000001",
+      "name": "When Called By Parent Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "to",
+              "type": "string"
+            },
+            {
+              "name": "subject",
+              "type": "string"
+            },
+            {
+              "name": "body_html",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6a1f0c2e-0002-4a51-9a10-000000000002",
+      "name": "Send Notification Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "fromEmail": "={{ $env.HELPDESK_SENDER_EMAIL }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.body_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtpMailpit",
+          "name": "SMTP Mailpit"
+        }
+      }
+    },
+    {
+      "id": "6a1f0c2e-0002-4a51-9a10-000000000003",
+      "name": "Return Notification Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000002-0000-4000-8000-000000000001",
+              "name": "sent",
+              "type": "boolean",
+              "value": "={{ !$json.error }}"
+            },
+            {
+              "id": "a0000002-0000-4000-8000-000000000002",
+              "name": "to",
+              "type": "string",
+              "value": "={{ $('When Called By Parent Workflow').item.json.to }}"
+            },
+            {
+              "id": "a0000002-0000-4000-8000-000000000003",
+              "name": "subject",
+              "type": "string",
+              "value": "={{ $('When Called By Parent Workflow').item.json.subject }}"
+            },
+            {
+              "id": "a0000002-0000-4000-8000-000000000004",
+              "name": "error",
+              "type": "string",
+              "value": "={{ $json.error ? (typeof $json.error === 'string' ? $json.error : $json.error.message) : '' }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When Called By Parent Workflow": {
+      "main": [
+        [
+          {
+            "node": "Send Notification Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Notification Email": {
+      "main": [
+        [
+          {
+            "node": "Return Notification Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Notification Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {}
+}

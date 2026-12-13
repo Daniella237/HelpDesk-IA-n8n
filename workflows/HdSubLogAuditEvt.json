@@ -1,0 +1,234 @@
+{
+  "id": "HdSubLogAuditEvt",
+  "name": "SUB - Log Audit Event",
+  "description": "Writes one row in the Baserow AuditLog table.\n\nINPUTS (typed):\n- action (string): triaged | ai_error | duplicate_updated | reply_drafted | reply_approved | reply_rejected | reply_sent | sla_reminder | weekly_report | workflow_error\n- outcome (string): success | failure\n- ticket_row_id (number, optional): Baserow row id of the ticket\n- details (object): structured detail (category, priority, confidence, summary, error...)\n- source_workflow (string): name of the calling workflow\n- source_execution_id (string): $execution.id of the caller\n\nOUTPUT (one item per input item):\n{ logged: boolean, audit_row_id: number|null, action: string, error: string }\n\nNever throws: a Baserow failure is retried 3 times then returned as logged=false.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6a1f0c2e-0001-4a51-9a10-000000000001",
+      "name": "When Called By Parent Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "action",
+              "type": "string"
+            },
+            {
+              "name": "outcome",
+              "type": "string"
+            },
+            {
+              "name": "ticket_row_id",
+              "type": "number"
+            },
+            {
+              "name": "details",
+              "type": "object"
+            },
+            {
+              "name": "source_workflow",
+              "type": "string"
+            },
+            {
+              "name": "source_execution_id",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6a1f0c2e-0001-4a51-9a10-000000000002",
+      "name": "Build Audit Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000001-0000-4000-8000-000000000001",
+              "name": "event_ref",
+              "type": "string",
+              "value": "={{ $json.action }}-{{ $json.source_execution_id }}-{{ $itemIndex }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000002",
+              "name": "timestamp",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000003",
+              "name": "ticket",
+              "type": "array",
+              "value": "={{ $json.ticket_row_id ? [$json.ticket_row_id] : [] }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000004",
+              "name": "action",
+              "type": "string",
+              "value": "={{ $json.action }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000005",
+              "name": "outcome",
+              "type": "string",
+              "value": "={{ $json.outcome }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000006",
+              "name": "details",
+              "type": "string",
+              "value": "={{ JSON.stringify($json.details ?? {}, null, 2) }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000007",
+              "name": "workflow",
+              "type": "string",
+              "value": "={{ $json.source_workflow }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000008",
+              "name": "execution_id",
+              "type": "string",
+              "value": "={{ $json.source_execution_id }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0001-4a51-9a10-000000000003",
+      "name": "Create Audit Log Row",
+      "type": "n8n-nodes-base.baserow",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "authentication": "databaseToken",
+        "operation": "create",
+        "databaseId": "={{ $env.BASEROW_DATABASE_ID }}",
+        "tableId": "={{ $env.BASEROW_TABLE_AUDITLOG }}",
+        "dataToSend": "autoMapInputData",
+        "inputsToIgnore": ""
+      },
+      "credentials": {
+        "baserowTokenApi": {
+          "id": "baserowNorthwind",
+          "name": "Baserow Northwind"
+        }
+      }
+    },
+    {
+      "id": "6a1f0c2e-0001-4a51-9a10-000000000004",
+      "name": "Return Audit Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000001-0000-4000-8000-000000000011",
+              "name": "logged",
+              "type": "boolean",
+              "value": "={{ !$json.error }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000012",
+              "name": "audit_row_id",
+              "type": "number",
+              "value": "={{ $json.error ? null : $json.id }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000013",
+              "name": "action",
+              "type": "string",
+              "value": "={{ $('When Called By Parent Workflow').item.json.action }}"
+            },
+            {
+              "id": "a0000001-0000-4000-8000-000000000014",
+              "name": "error",
+              "type": "string",
+              "value": "={{ $json.error ? (typeof $json.error === 'string' ? $json.error : $json.error.message) : '' }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When Called By Parent Workflow": {
+      "main": [
+        [
+          {
+            "node": "Build Audit Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Audit Row": {
+      "main": [
+        [
+          {
+            "node": "Create Audit Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Audit Log Row": {
+      "main": [
+        [
+          {
+            "node": "Return Audit Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Audit Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {}
+}

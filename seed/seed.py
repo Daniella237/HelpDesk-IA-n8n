@@ -264,18 +264,32 @@ TABLE_NAMES = {"collaborators": "Collaborators", "technicians": "Technicians", "
                "weeklyreports": "WeeklyReports"}
 
 
-def write_env(table_ids):
+def ensure_api_token(api, workspace_id):
+    """Database token used by the n8n credential 'Baserow Token' (full CRUD on the workspace)."""
+    token_name = "n8n"
+    token = next((t for t in api.call("GET", "/api/database/tokens/")
+                  if t["name"] == token_name and t["workspace"] == workspace_id), None)
+    if token is None:
+        token = api.call("POST", "/api/database/tokens/", {"name": token_name, "workspace": workspace_id})
+        print("- API token created for n8n")
+    return token["key"]
+
+
+def write_env(database_id, table_ids, api_token):
+    values = {f"BASEROW_TABLE_{key.upper()}": table_id for key, table_id in table_ids.items()}
+    values["BASEROW_DATABASE_ID"] = database_id
+    values["BASEROW_API_TOKEN"] = api_token
     content = open(ENV_FILE, encoding="utf-8").read()
-    for key, table_id in table_ids.items():
-        name = f"BASEROW_TABLE_{key.upper()}"
-        line = f"{name}={table_id}"
+    for name, value in values.items():
+        line = f"{name}={value}"
         if re.search(rf"^{name}=.*$", content, flags=re.M):
             content = re.sub(rf"^{name}=.*$", line, content, flags=re.M)
         else:
-            content += f"\n{line}\n"
+            content = content.rstrip("\n") + f"\n{line}\n"
     with open(ENV_FILE, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(content)
-    print("- Table ids written to .env:", ", ".join(f"{k}={v}" for k, v in table_ids.items()))
+    print(f"- Written to .env: database={database_id}, API token, tables "
+          + ", ".join(f"{k}={v}" for k, v in table_ids.items()))
 
 
 # ---------------------------------------------------------------- main
@@ -297,7 +311,8 @@ def main():
     if database and not reset:
         print(f"- Database '{database_name}' already exists: nothing recreated (use --reset to rebuild it)")
         tables = {tb["name"]: tb["id"] for tb in database["tables"]}
-        write_env({key: tables.get(name, "") for key, name in TABLE_NAMES.items()})
+        write_env(database["id"], {key: tables.get(name, "") for key, name in TABLE_NAMES.items()},
+                  ensure_api_token(api, workspace["id"]))
         return
 
     if database:
@@ -309,7 +324,7 @@ def main():
     print(f"- Database '{database_name}' created (id {database['id']})")
     table_ids, fields = build_schema(api, database["id"])
     load_data(api, table_ids, fields)
-    write_env(table_ids)
+    write_env(database["id"], table_ids, ensure_api_token(api, workspace["id"]))
     print("Seed done. Recreate n8n so it reads the new ids:  docker compose up -d n8n")
 
 
