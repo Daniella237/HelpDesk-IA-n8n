@@ -1,16 +1,17 @@
 """Seed the HelpDesk IA Baserow database (replayable).
 
-Run with:  docker compose run --rm seed            (create if missing, keep existing data)
-           docker compose run --rm seed --reset    (drop the HelpDesk database and rebuild it)
+Runs automatically with:  docker compose up -d   (create if missing, keep existing data)
+Rebuild the demo data:    docker compose run --rm seed --reset   then   docker compose restart n8n
 
 What it does:
   1. creates the Baserow admin account (or logs in if it already exists)
   2. creates the workspace and the database
   3. creates the 7 tables, their fields and relations
   4. loads seed/data.json
-  5. writes the table ids into .env (BASEROW_TABLE_*)
+  5. writes the table ids and the API token to /runtime/baserow.env (shared Docker volume read
+     by n8n) and to .env when it exists
 
-Standard library only. Business lists (categories, priorities, SLA) come from .env.
+Standard library only. Business lists (categories, priorities, SLA) come from .env.example / .env.
 """
 import json
 import os
@@ -80,14 +81,19 @@ class Api:
             raise RuntimeError(f"{method} {path} -> {error.code}: {detail}") from None
 
 
-def wait_for_baserow(api):
-    for _ in range(60):
+def wait_for_baserow(api, timeout_minutes=20):
+    """The very first start of Baserow (database migrations) can take more than 5 minutes."""
+    started = time.time()
+    while time.time() - started < timeout_minutes * 60:
         try:
             api.call("GET", "/api/settings/")
             return
         except Exception:
+            elapsed = int(time.time() - started)
+            if elapsed % 60 < 5:
+                print(f"- Waiting for Baserow to be ready ({elapsed // 60} min)...")
             time.sleep(5)
-    sys.exit("Baserow is not reachable at " + BASE_URL)
+    sys.exit(f"Baserow is not reachable at {BASE_URL} after {timeout_minutes} minutes")
 
 
 def authenticate(api):
@@ -279,6 +285,17 @@ def write_env(database_id, table_ids, api_token):
     values = {f"BASEROW_TABLE_{key.upper()}": table_id for key, table_id in table_ids.items()}
     values["BASEROW_DATABASE_ID"] = database_id
     values["BASEROW_API_TOKEN"] = api_token
+
+    # Shared Docker volume read by n8n-init and n8n at start-up (see docker-compose.yml)
+    runtime_file = os.environ.get("RUNTIME_ENV_FILE")
+    if runtime_file:
+        with open(runtime_file, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("".join(f"{name}={value}\n" for name, value in values.items()))
+        print(f"- Written to {runtime_file} (read by n8n at start-up)")
+
+    # Also kept in .env when it exists, for the helper scripts run on the host
+    if not os.path.exists(ENV_FILE):
+        return
     content = open(ENV_FILE, encoding="utf-8").read()
     for name, value in values.items():
         line = f"{name}={value}"
@@ -325,7 +342,7 @@ def main():
     table_ids, fields = build_schema(api, database["id"])
     load_data(api, table_ids, fields)
     write_env(database["id"], table_ids, ensure_api_token(api, workspace["id"]))
-    print("Seed done. Recreate n8n so it reads the new ids:  docker compose up -d n8n")
+    print("Seed done. If n8n is already running, restart it to read the new ids:  docker compose restart n8n")
 
 
 if __name__ == "__main__":

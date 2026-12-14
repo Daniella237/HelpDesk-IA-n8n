@@ -1,61 +1,59 @@
 name: helpdesk-ia
 
+# One command starts everything:  docker compose up -d
+#   1. postgres, baserow, mailpit start
+#   2. seed      (one-shot) creates the Baserow tables + demo data, writes the table ids and
+#                the API token to the shared volume "runtime" (/runtime/baserow.env)
+#   3. n8n       starts once the seed is done. On its first start, or when workflows/*.json changed,
+#                its entrypoint (scripts/n8n/entrypoint.sh) creates the credentials, imports and
+#                publishes the workflows, then starts n8n normally. The repository version wins.
+#
+# Configuration: .env.example gives every default value; an optional .env overrides it
+# (at least GEMINI_API_KEY). Values written by the seed in /runtime/baserow.env win over both.
+
+x-env-files: &env-files
+  - path: .env.example
+  - path: .env
+    required: false
+
+x-n8n-environment: &n8n-environment
+  DB_TYPE: postgresdb
+  DB_POSTGRESDB_HOST: postgres
+  DB_POSTGRESDB_PORT: 5432
+  DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-n8n}
+  DB_POSTGRESDB_USER: ${POSTGRES_USER:-n8n}
+  DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+  GENERIC_TIMEZONE: ${TIMEZONE:-Europe/Paris}
+  TZ: ${TIMEZONE:-Europe/Paris}
+  WEBHOOK_URL: http://localhost:${N8N_PORT:-5678}/
+  N8N_SECURE_COOKIE: "false"
+  N8N_DIAGNOSTICS_ENABLED: "false"
+  N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:-n8n}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-n8n}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-n8n} -d ${POSTGRES_DB:-n8n}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  n8n:
-    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-latest}
-    restart: unless-stopped
-    ports:
-      - "${N8N_PORT:-5678}:5678"
-    env_file: .env
-    environment:
-      DB_TYPE: postgresdb
-      DB_POSTGRESDB_HOST: postgres
-      DB_POSTGRESDB_PORT: 5432
-      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
-      DB_POSTGRESDB_USER: ${POSTGRES_USER}
-      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
-      GENERIC_TIMEZONE: ${TIMEZONE:-Europe/Paris}
-      TZ: ${TIMEZONE:-Europe/Paris}
-      WEBHOOK_URL: http://localhost:${N8N_PORT:-5678}/
-      N8N_SECURE_COOKIE: "false"
-      N8N_DIAGNOSTICS_ENABLED: "false"
-      
-      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-    volumes:
-      - n8n_data:/home/node/.n8n
-      - ./workflows:/home/node/workflows
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-
   baserow:
-    image: baserow/baserow:${BASEROW_VERSION:-latest}
+    image: baserow/baserow:${BASEROW_VERSION:-3.0.1}
     restart: unless-stopped
     ports:
       - "${BASEROW_PORT:-8080}:80"
     environment:
       BASEROW_PUBLIC_URL: http://localhost:${BASEROW_PORT:-8080}
-      
+      # lets n8n call Baserow by its Docker name (http://baserow), otherwise 404
       BASEROW_EXTRA_PUBLIC_URLS: http://baserow
       TZ: ${TIMEZONE:-Europe/Paris}
     volumes:
@@ -66,25 +64,55 @@ services:
     restart: unless-stopped
     ports:
       - "${MAILPIT_UI_PORT:-8026}:8025"
-    
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"
 
+  # One-shot: Baserow schema + demo data (idempotent: existing data is kept).
+  # Rebuild the demo data:  docker compose run --rm seed --reset   then   docker compose restart n8n
   seed:
     image: python:3.13-alpine
-    profiles: ["tools"]
-    env_file: .env
+    restart: "no"
+    env_file: *env-files
     environment:
       BASEROW_URL: http://baserow
+      RUNTIME_ENV_FILE: /runtime/baserow.env
     volumes:
       - .:/app
+      - runtime:/runtime
     working_dir: /app
     entrypoint: ["python", "-u", "seed/seed.py"]
     depends_on:
       - baserow
 
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.5.6}
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    env_file: *env-files
+    environment: *n8n-environment
+    # loads the seed output, imports/publishes the workflows when needed, then starts n8n
+    entrypoint: ["tini", "--", "sh", "-c", "tr -d '\\r' < /opt/helpdesk/entrypoint.sh > /tmp/entrypoint.sh && exec sh /tmp/entrypoint.sh"]
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/home/node/workflows
+      - ./scripts/n8n:/opt/helpdesk:ro
+      - runtime:/runtime:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 3m
+
 volumes:
   postgres_data:
   n8n_data:
   baserow_data:
+  runtime:

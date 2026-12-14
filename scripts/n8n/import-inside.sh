@@ -1,8 +1,17 @@
 #!/bin/sh
-# Runs INSIDE the n8n container (piped by scripts/n8n-import.*).
-# 1. Creates/updates the n8n credentials from the container environment (.env) - no secret in the repo.
+# Runs INSIDE an n8n container: automatically by the "n8n-init" service of docker-compose.yml,
+# or by scripts/n8n-import.* (re-import into the running n8n, followed by a restart).
+# 1. Creates/updates the n8n credentials from the configuration - no secret in the repo.
 # 2. Imports every workflow of /home/node/workflows (same ids => existing workflows are overwritten).
+# 3. Publishes them.
 set -e
+
+# Table ids + API token written by the seed (shared Docker volume)
+if [ -f /runtime/baserow.env ]; then
+  set -a
+  . /runtime/baserow.env
+  set +a
+fi
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
