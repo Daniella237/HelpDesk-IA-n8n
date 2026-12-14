@@ -136,7 +136,7 @@
       "credentials": {
         "baserowTokenApi": {
           "id": "baserowNorthwind",
-          "name": "Baserow Northwind"
+          "name": "Baserow - Northwind HelpDesk database (API token)"
         }
       }
     },

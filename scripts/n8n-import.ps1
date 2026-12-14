@@ -5,4 +5,6 @@ Set-Location (Join-Path $PSScriptRoot '..')
 docker compose cp scripts/n8n/import-inside.sh n8n:/tmp/import-inside.sh
 docker compose exec -T n8n sh -c "tr -d '\r' < /tmp/import-inside.sh | sh"
 if ($LASTEXITCODE -ne 0) { throw 'n8n import failed' }
-Write-Host 'Import done. Reload the n8n page (F5).'
+# Restart so that the running instance activates the published workflows (form, schedules)
+docker compose restart n8n
+Write-Host 'Import done. Wait a few seconds, then reload the n8n page (F5).'

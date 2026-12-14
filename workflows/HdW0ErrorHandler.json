@@ -189,9 +189,9 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "to": "={{ $env.HELPDESK_ADMIN_EMAIL }}",
-            "subject": "=[HelpDesk] Échec du workflow {{ $('Build Error Details').first().json.workflow_name }}",
-            "body_html": "=<h2>Un workflow HelpDesk a échoué</h2>\n<ul>\n<li><b>Workflow :</b> {{ $('Build Error Details').first().json.workflow_name }}</li>\n<li><b>Nœud en échec :</b> {{ $('Build Error Details').first().json.failed_node }}</li>\n<li><b>Erreur :</b> {{ $('Build Error Details').first().json.error_message }}</li>\n<li><b>Date :</b> {{ $('Build Error Details').first().json.occurred_at }}</li>\n<li><b>Journalisé dans AuditLog :</b> {{ $json.logged ? 'oui' : 'non (' + $json.error + ')' }}</li>\n</ul>\n<p><a href=\"{{ $('Build Error Details').first().json.execution_url }}\">Voir l'exécution dans n8n</a></p>"
+            "to": "={{ $env.HELPDESK_ADMIN_NAME }} <{{ $env.HELPDESK_ADMIN_EMAIL }}>",
+            "subject": "=Échec du workflow « {{ $('Build Error Details').first().json.workflow_name }} » au nœud « {{ $('Build Error Details').first().json.failed_node }} »",
+            "body_html": "=<p>Bonjour,</p>\n<p>Une exécution du workflow <b>« {{ $('Build Error Details').first().json.workflow_name }} »</b> a échoué. Détails :</p>\n<ul>\n<li><b>Workflow :</b> {{ $('Build Error Details').first().json.workflow_name }} (id {{ $('Build Error Details').first().json.workflow_id }})</li>\n<li><b>Exécution en échec :</b> n° {{ $('Build Error Details').first().json.failed_execution_id }}</li>\n<li><b>Nœud en échec :</b> {{ $('Build Error Details').first().json.failed_node }}</li>\n<li><b>Message d'erreur :</b> {{ $('Build Error Details').first().json.error_message }}</li>\n<li><b>Date et heure :</b> {{ DateTime.fromISO($('Build Error Details').first().json.occurred_at).setZone($env.TIMEZONE || 'Europe/Paris').setLocale('fr').toFormat(\"cccc d LLLL yyyy 'à' HH'h'mm:ss\") }}</li>\n<li><b>Trace dans la table AuditLog (Baserow) :</b> {{ $json.logged ? 'enregistrée (ligne n° ' + $json.audit_row_id + ')' : 'NON enregistrée (' + $json.error + ')' }}</li>\n</ul>\n<p><a href=\"{{ $('Build Error Details').first().json.execution_url }}\">Ouvrir l'exécution en échec dans n8n</a></p>"
           },
           "matchingColumns": [],
           "schema": [

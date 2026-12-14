@@ -1,7 +1,7 @@
 {
   "id": "HdSubSendNotify",
   "name": "SUB - Send Notification",
-  "description": "Sends one HTML e-mail from HELPDESK_SENDER_EMAIL (SMTP credential).\n\nINPUTS (typed):\n- to (string): recipient e-mail\n- subject (string)\n- body_html (string): HTML body\n\nOUTPUT (one item per input item):\n{ sent: boolean, to: string, subject: string, error: string }\n\nA notification is not critical: SMTP errors are retried 3 times then returned as sent=false (onError = continue), the caller decides what to do.",
+  "description": "Sends one HTML e-mail from \"HELPDESK_SENDER_NAME <HELPDESK_SENDER_EMAIL>\" (SMTP credential).\nAdds the subject prefix \"[Northwind IT HelpDesk]\" and the common signature: callers only give the specific part.\n\nINPUTS (typed):\n- to (string): recipient, preferably \"Display Name <address>\" (several: comma separated)\n- subject (string): without prefix\n- body_html (string): HTML body, without signature\n\nOUTPUT (one item per input item):\n{ sent: boolean, to: string, subject: string, error: string }\n\nA notification is not critical: SMTP errors are retried 3 times then returned as sent=false (onError = continue), the caller decides what to do.",
   "active": false,
   "nodes": [
     {
@@ -47,11 +47,11 @@
       "waitBetweenTries": 3000,
       "onError": "continueErrorOutput",
       "parameters": {
-        "fromEmail": "={{ $env.HELPDESK_SENDER_EMAIL }}",
+        "fromEmail": "={{ $env.HELPDESK_SENDER_NAME }} <{{ $env.HELPDESK_SENDER_EMAIL }}>",
         "toEmail": "={{ $json.to }}",
-        "subject": "={{ $json.subject }}",
+        "subject": "=[{{ $env.HELPDESK_SENDER_NAME }}] {{ $json.subject }}",
         "emailFormat": "html",
-        "html": "={{ $json.body_html }}",
+        "html": "={{ $json.body_html }}\n<hr style=\"border:none;border-top:1px solid #ddd;margin-top:24px\">\n<p style=\"color:#777;font-size:12px\">{{ $env.HELPDESK_SENDER_NAME }} &middot; <a href=\"mailto:{{ $env.HELPDESK_SENDER_EMAIL }}\">{{ $env.HELPDESK_SENDER_EMAIL }}</a><br>Message envoyé automatiquement par la plateforme HelpDesk IA (n8n), merci de ne pas y répondre directement.</p>",
         "options": {
           "appendAttribution": false
         }
@@ -59,7 +59,7 @@
       "credentials": {
         "smtp": {
           "id": "smtpMailpit",
-          "name": "SMTP Mailpit"
+          "name": "SMTP - Mailpit local mail catcher"
         }
       }
     },
