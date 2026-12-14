@@ -25,7 +25,9 @@ if [ "$CURRENT" != "$(cat "$STAMP" 2>/dev/null)" ]; then
   i=0
   until wget -qO- http://localhost:5678/healthz > /dev/null 2>&1; do
     i=$((i + 1))
-    if [ "$i" -gt 90 ]; then echo "[helpdesk] n8n did not start in 3 minutes" >&2; exit 1; fi
+    # first start on an empty database (all migrations) can be long on a busy machine
+    if [ "$i" -gt 600 ]; then echo "[helpdesk] n8n did not start in 20 minutes" >&2; exit 1; fi
+    if [ $((i % 30)) -eq 0 ]; then echo "[helpdesk] waiting for n8n to start ($((i * 2 / 60)) min)..."; fi
     sleep 2
   done
   tr -d '\r' < /opt/helpdesk/import-inside.sh | sh

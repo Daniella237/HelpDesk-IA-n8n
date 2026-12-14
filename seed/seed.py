@@ -130,6 +130,23 @@ def select_ids(field):
     return {o["value"]: o["id"] for o in field["select_options"]}
 
 
+# Fields added after the first version of the schema: created on an existing database too,
+# so that "docker compose up -d" upgrades an installation without --reset.
+LATER_FIELDS = {"Tickets": [("sla_warning_sent_at", DATETIME)]}
+
+
+def ensure_later_fields(api, tables):
+    for table_name, fields in LATER_FIELDS.items():
+        table_id = tables.get(table_name)
+        if not table_id:
+            continue
+        existing = {f["name"] for f in api.call("GET", f"/api/database/fields/table/{table_id}/")}
+        for name, definition in fields:
+            if name not in existing:
+                add_field(api, table_id, name, **definition)
+                print(f"- Field {table_name}.{name} added")
+
+
 def build_schema(api, database_id):
     t, f = {}, {}
 
@@ -162,6 +179,7 @@ def build_schema(api, database_id):
     add_field(api, t["tickets"], "created_at", **DATETIME)
     add_field(api, t["tickets"], "updated_at", **DATETIME)
     add_field(api, t["tickets"], "sla_due_at", **DATETIME)
+    add_field(api, t["tickets"], "sla_warning_sent_at", **DATETIME)
 
     t["replies"] = create_table(api, database_id, "Replies", "reply_ref")
     add_field(api, t["replies"], "ticket", "link_row", link_row_table_id=t["tickets"], has_related_field=True)
@@ -328,6 +346,7 @@ def main():
     if database and not reset:
         print(f"- Database '{database_name}' already exists: nothing recreated (use --reset to rebuild it)")
         tables = {tb["name"]: tb["id"] for tb in database["tables"]}
+        ensure_later_fields(api, tables)
         write_env(database["id"], {key: tables.get(name, "") for key, name in TABLE_NAMES.items()},
                   ensure_api_token(api, workspace["id"]))
         return
