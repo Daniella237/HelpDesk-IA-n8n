@@ -1,7 +1,7 @@
 {
   "id": "HdW1TriageTicket",
-  "name": "W1 - Submit And Triage Ticket",
-  "description": "Single entry point for new tickets (n8n Form Trigger).\n1. Normalize the request (lowercase e-mail, reference TCK-yyyyMMdd-<execution id>, timestamp, dedup_key).\n2. Fetch the requester in Collaborators (Baserow REST API, filter on email).\n3. Idempotence: an open ticket with the same dedup_key (requester + subject + day) is updated instead of creating a duplicate (AuditLog duplicate_updated).\n4. Classify with Gemini (Basic LLM Chain + Structured Output Parser, JSON Schema built from $env). Retry 3 x 5 s; on API error (429, quota...), invalid output or confidence < HELPDESK_CONFIDENCE_THRESHOLD: fallback category/priority, tag manual_review, not routed, AuditLog ai_error.\n5. Route to the available technician having required_skill with the fewest open_tickets (none: manual_review, unassigned).\n6. Create the ticket (status new, SLA due date from HELPDESK_SLA_HOURS_<priority>), increment Technicians.open_tickets.\n7. Log the AI decision (AuditLog triaged / ai_error), acknowledge to the requester, notify the technician (URGENT subject for the top priority).\nSub-workflows: SUB - Log Audit Event, SUB - Send Notification. Error workflow: W0 - Handle Workflow Error.",
+  "name": "W1 - Create Ticket From Form, Classify With AI And Assign Technician",
+  "description": "Single entry point for new tickets (n8n Form Trigger).\n1. Normalize the request (lowercase e-mail, reference TCK-yyyyMMdd-<execution id>, timestamp, dedup_key).\n2. Fetch the requester in Collaborators (Baserow REST API, filter on email).\n3. Idempotence: an open ticket with the same dedup_key (requester + subject + day) is updated instead of creating a duplicate (AuditLog duplicate_updated).\n4. Classify with Gemini (Basic LLM Chain + Structured Output Parser, JSON Schema built from $env). Retry 3 x 5 s; on API error (429, quota...), invalid output or confidence < HELPDESK_CONFIDENCE_THRESHOLD: fallback category/priority, tag manual_review, not routed, AuditLog ai_error.\n5. Route to the available technician having required_skill with the fewest open_tickets (none: manual_review, unassigned).\n6. Create the ticket (status new, SLA due date from HELPDESK_SLA_HOURS_<priority>), increment Technicians.open_tickets.\n7. Log the AI decision (AuditLog triaged / ai_error), acknowledge to the requester, notify the technician (URGENT subject for the top priority).\nSub-workflows: SUB - Write Audit Log Entry, SUB - Send Notification Email. Error workflow: W0 - Log And Alert On Workflow Error.",
   "active": false,
   "nodes": [
     {
@@ -350,7 +350,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubLogAuditEvt",
-          "cachedResultName": "SUB - Log Audit Event"
+          "cachedResultName": "SUB - Write Audit Log Entry"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
@@ -445,7 +445,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubSendNotify",
-          "cachedResultName": "SUB - Send Notification"
+          "cachedResultName": "SUB - Send Notification Email"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
@@ -1012,7 +1012,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubLogAuditEvt",
-          "cachedResultName": "SUB - Log Audit Event"
+          "cachedResultName": "SUB - Write Audit Log Entry"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
@@ -1107,7 +1107,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubSendNotify",
-          "cachedResultName": "SUB - Send Notification"
+          "cachedResultName": "SUB - Send Notification Email"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
@@ -1256,7 +1256,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubSendNotify",
-          "cachedResultName": "SUB - Send Notification"
+          "cachedResultName": "SUB - Send Notification Email"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",

@@ -1,6 +1,6 @@
 {
   "id": "HdSubSendNotify",
-  "name": "SUB - Send Notification",
+  "name": "SUB - Send Notification Email",
   "description": "Sends one HTML e-mail from \"HELPDESK_SENDER_NAME <HELPDESK_SENDER_EMAIL>\" (SMTP credential).\nAdds the subject prefix \"[Northwind IT HelpDesk]\" and the common signature: callers only give the specific part.\n\nINPUTS (typed):\n- to (string): recipient, preferably \"Display Name <address>\" (several: comma separated)\n- subject (string): without prefix\n- body_html (string): HTML body, without signature\n\nOUTPUT (one item per input item):\n{ sent: boolean, to: string, subject: string, error: string }\n\nA notification is not critical: SMTP errors are retried 3 times then returned as sent=false (onError = continue), the caller decides what to do.",
   "active": false,
   "nodes": [

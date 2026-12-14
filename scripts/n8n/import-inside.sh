@@ -50,9 +50,13 @@ n8n import:credentials --input="$TMP/credentials.json"
 n8n import:workflow --separate --input=/home/node/workflows
 
 # Publish (activate) the workflows: sub-workflows first (n8n refuses to publish a workflow whose
-# sub-workflows are not published), then the error workflow, then the main workflows.
-# The running n8n instance picks the change up on restart (done by scripts/n8n-import.*).
-for id in $(ls /home/node/workflows | sed -n 's/^\(HdSub[A-Za-z0-9]*\)\.json$/\1/p') HdW0ErrorHandler \
-          $(ls /home/node/workflows | sed -n 's/^\(HdW[1-9][A-Za-z0-9]*\)\.json$/\1/p'); do
+# sub-workflows are not published), then the error workflow W0, then the other workflows.
+# Order = file names sorted ("SUB - ..." < "W0 - ..." < "W1 - ..."); the id is read inside each file.
+# A running n8n instance picks the change up on restart (done by scripts/n8n-import.*).
+for id in $(node -e '
+  const fs = require("fs"), dir = "/home/node/workflows";
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort())
+    console.log(JSON.parse(fs.readFileSync(dir + "/" + f, "utf8")).id);
+'); do
   n8n publish:workflow --id="$id" 2>&1 | grep -iE "publish|error|cannot" || true
 done

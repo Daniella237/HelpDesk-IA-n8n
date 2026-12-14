@@ -1,7 +1,7 @@
 {
   "id": "HdW0ErrorHandler",
-  "name": "W0 - Handle Workflow Error",
-  "description": "Global error workflow (Settings > Error workflow of W1..W5).\nTriggered by n8n when a production execution fails: logs the failure in AuditLog (action=workflow_error) and alerts HELPDESK_ADMIN_EMAIL.\nUses SUB - Log Audit Event and SUB - Send Notification.",
+  "name": "W0 - Log And Alert On Workflow Error",
+  "description": "Global error workflow (Settings > Error workflow of W1..W5).\nTriggered by n8n when a production execution fails: logs the failure in AuditLog (action=workflow_error) and alerts HELPDESK_ADMIN_EMAIL.\nUses SUB - Write Audit Log Entry and SUB - Send Notification Email.",
   "active": false,
   "nodes": [
     {
@@ -90,7 +90,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubLogAuditEvt",
-          "cachedResultName": "SUB - Log Audit Event"
+          "cachedResultName": "SUB - Write Audit Log Entry"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
@@ -184,7 +184,7 @@
           "__rl": true,
           "mode": "list",
           "value": "HdSubSendNotify",
-          "cachedResultName": "SUB - Send Notification"
+          "cachedResultName": "SUB - Send Notification Email"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",

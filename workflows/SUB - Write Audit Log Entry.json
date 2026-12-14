@@ -1,6 +1,6 @@
 {
   "id": "HdSubLogAuditEvt",
-  "name": "SUB - Log Audit Event",
+  "name": "SUB - Write Audit Log Entry",
   "description": "Writes one row in the Baserow AuditLog table.\n\nINPUTS (typed):\n- action (string): triaged | ai_error | duplicate_updated | reply_drafted | reply_approved | reply_rejected | reply_sent | sla_reminder | weekly_report | workflow_error\n- outcome (string): success | failure\n- ticket_row_id (number, optional): Baserow row id of the ticket\n- details (object): structured detail (category, priority, confidence, summary, error...)\n- source_workflow (string): name of the calling workflow\n- source_execution_id (string): $execution.id of the caller\n\nOUTPUT (one item per input item):\n{ logged: boolean, audit_row_id: number|null, action: string, error: string }\n\nNever throws: a Baserow failure is retried 3 times then returned as logged=false.",
   "active": false,
   "nodes": [
