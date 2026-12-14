@@ -13,6 +13,11 @@ if (-not (Test-Path .env)) {
     [IO.File]::WriteAllText((Join-Path $PWD '.env'), $content)
 }
 
+if (-not (Select-String -Path .env -Pattern '^GEMINI_API_KEY=.' -Quiet)) {
+    Write-Warning 'GEMINI_API_KEY is empty in .env: the AI will always use the fallback branch.'
+    Write-Warning 'Get a free key at https://aistudio.google.com/apikey, put it in .env, then run this script again.'
+}
+
 docker compose up -d
 if ($LASTEXITCODE -ne 0) { throw 'docker compose up failed' }
 
@@ -29,6 +34,13 @@ docker compose run --rm seed
 if ($LASTEXITCODE -ne 0) { throw 'Baserow seed failed' }
 # n8n reads the table ids from .env: recreate it if they changed
 docker compose up -d n8n
+for ($i = 0; $i -lt 30; $i++) {
+    if ((docker compose ps n8n --format '{{.Health}}') -eq 'healthy') { break }
+    Start-Sleep -Seconds 3
+}
+
+Write-Host 'Importing credentials and workflows into n8n (repository version wins)...'
+& (Join-Path $PSScriptRoot 'n8n-import.ps1')
 
 $envVars = @{}
 Get-Content .env | Where-Object { $_ -match '^\w+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $envVars[$k] = $v }

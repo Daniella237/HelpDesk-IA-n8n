@@ -14,6 +14,11 @@ if [ ! -f .env ]; then
   rm -f .env.bak
 fi
 
+if ! grep -q '^GEMINI_API_KEY=.' .env; then
+  echo "WARNING: GEMINI_API_KEY is empty in .env: the AI will always use the fallback branch."
+  echo "         Get a free key at https://aistudio.google.com/apikey, put it in .env, then run this script again."
+fi
+
 docker compose up -d
 
 echo "Waiting for services to be healthy..."
@@ -28,6 +33,13 @@ echo "Seeding Baserow (idempotent: existing data is kept)..."
 docker compose run --rm seed
 # n8n reads the table ids from .env: recreate it if they changed
 docker compose up -d n8n
+for i in $(seq 1 30); do
+  [ "$(docker compose ps n8n --format '{{.Health}}')" = "healthy" ] && break
+  sleep 3
+done
+
+echo "Importing credentials and workflows into n8n (repository version wins)..."
+sh scripts/n8n-import.sh
 
 . ./.env
 echo ""
