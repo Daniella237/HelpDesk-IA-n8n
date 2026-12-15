@@ -1,0 +1,1268 @@
+{
+  "id": "HdW4WeeklyReport",
+  "name": "W4 - Send Weekly Report Every Friday",
+  "description": "Runs every Friday at 17:00 (Schedule Trigger) on the last 7 days.\n1. Fetch the tickets, keep those created during the period (Filter), flatten the useful fields.\n2. Native aggregation (no code): Summarize for the key figures and the counts by category, priority and technician, Aggregate to turn each count into a list, Merge (combine by position) into one statistics item.\n3. Gemini writes the analysis in natural language from these figures only (Basic LLM Chain, temperature 0.3). API error / quota: fallback text built from a template, the figures stay exact.\n4. Upsert in WeeklyReports on the ISO week (week = yyyy-Www): a re-run updates the row of the week, no duplicate.\n5. E-mail to HELPDESK_REPORT_RECIPIENT_EMAIL (analysis + tables), AuditLog action = weekly_report.\nSub-workflows: SUB - Send Notification Email, SUB - Write Audit Log Entry. Error workflow: W0 - Log And Alert On Workflow Error.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000001",
+      "name": "Every Friday At 5 PM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                5
+              ],
+              "triggerAtHour": 17
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000002",
+      "name": "Define Report Period",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000040-0000-4000-8000-000000000001",
+              "name": "week",
+              "type": "string",
+              "value": "={{ $now.toFormat(\"kkkk-'W'WW\") }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000002",
+              "name": "period_start",
+              "type": "string",
+              "value": "={{ $now.minus({ days: 7 }).toISO() }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000003",
+              "name": "period_end",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000003",
+      "name": "Fetch All Tickets",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "baserowTokenApi": {
+          "id": "baserowNorthwind",
+          "name": "Baserow - Northwind HelpDesk database (API token)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.BASEROW_INTERNAL_URL }}/api/database/rows/table/{{ $env.BASEROW_TABLE_TICKETS }}/",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "baserowTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "user_field_names",
+              "value": "true"
+            },
+            {
+              "name": "order_by",
+              "value": "-created_at"
+            },
+            {
+              "name": "size",
+              "value": "200"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000004",
+      "name": "Split Out Tickets",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "results",
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000006",
+      "name": "Keep Tickets Of The Week",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6a1f0c2e-0040-4a51-9a10-000000000005",
+              "leftValue": "={{ $json.created_at }}",
+              "operator": {
+                "type": "dateTime",
+                "operation": "afterOrEquals"
+              },
+              "rightValue": "={{ $('Define Report Period').first().json.period_start }}"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000007",
+      "name": "Flatten Ticket Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000040-0000-4000-8000-000000000004",
+              "name": "is_ticket",
+              "type": "number",
+              "value": "={{ $json.reference ? 1 : 0 }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000005",
+              "name": "category",
+              "type": "string",
+              "value": "={{ $json.category?.value ?? '' }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000006",
+              "name": "priority",
+              "type": "string",
+              "value": "={{ $json.priority?.value ?? '' }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000007",
+              "name": "technician",
+              "type": "string",
+              "value": "={{ $json.reference ? ($json.technician?.[0]?.value ?? 'Non affecté') : '' }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000008",
+              "name": "is_resolved",
+              "type": "number",
+              "value": "={{ ['resolved', 'closed'].includes($json.status?.value) ? 1 : 0 }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000009",
+              "name": "is_late",
+              "type": "number",
+              "value": "={{ $json.status?.value === 'late' ? 1 : 0 }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000010",
+              "name": "is_manual_review",
+              "type": "number",
+              "value": "={{ ($json.tags ?? []).some(t => t.value === $env.HELPDESK_MANUAL_REVIEW_TAG) ? 1 : 0 }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000011",
+              "name": "confidence",
+              "type": "number",
+              "value": "={{ Number($json.confidence ?? 0) }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000008",
+      "name": "Compute Key Figures",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        -360
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "is_ticket"
+            },
+            {
+              "aggregation": "sum",
+              "field": "is_resolved"
+            },
+            {
+              "aggregation": "sum",
+              "field": "is_late"
+            },
+            {
+              "aggregation": "sum",
+              "field": "is_manual_review"
+            },
+            {
+              "aggregation": "sum",
+              "field": "confidence"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000009",
+      "name": "Count Tickets By Category",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        -120
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "is_ticket"
+            }
+          ]
+        },
+        "options": {},
+        "fieldsToSplitBy": "category"
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000010",
+      "name": "Aggregate Category Counts",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        -120
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "by_category",
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000011",
+      "name": "Count Tickets By Priority",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        120
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "is_ticket"
+            }
+          ]
+        },
+        "options": {},
+        "fieldsToSplitBy": "priority"
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000012",
+      "name": "Aggregate Priority Counts",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        120
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "by_priority",
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000013",
+      "name": "Count Tickets By Technician",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        360
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "is_ticket"
+            }
+          ]
+        },
+        "options": {},
+        "fieldsToSplitBy": "technician"
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000014",
+      "name": "Aggregate Technician Counts",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        360
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "by_technician",
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000015",
+      "name": "Combine Weekly Statistics",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 4,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000016",
+      "name": "Build Weekly Statistics",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2040,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000040-0000-4000-8000-000000000012",
+              "name": "week",
+              "type": "string",
+              "value": "={{ $('Define Report Period').first().json.week }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000013",
+              "name": "period_start",
+              "type": "string",
+              "value": "={{ $('Define Report Period').first().json.period_start }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000014",
+              "name": "period_end",
+              "type": "string",
+              "value": "={{ $('Define Report Period').first().json.period_end }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000015",
+              "name": "total_tickets",
+              "type": "number",
+              "value": "={{ $json.sum_is_ticket }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000016",
+              "name": "resolved_tickets",
+              "type": "number",
+              "value": "={{ $json.sum_is_resolved }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000017",
+              "name": "late_tickets",
+              "type": "number",
+              "value": "={{ $json.sum_is_late }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000018",
+              "name": "manual_review_tickets",
+              "type": "number",
+              "value": "={{ $json.sum_is_manual_review }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000019",
+              "name": "average_ai_confidence",
+              "type": "number",
+              "value": "={{ $json.sum_is_ticket ? Math.round($json.sum_confidence / $json.sum_is_ticket * 100) / 100 : 0 }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000020",
+              "name": "by_category",
+              "type": "array",
+              "value": "={{ $json.by_category.filter(g => g.category).map(g => ({ category: g.category, tickets: g.sum_is_ticket })).sort((a, b) => b.tickets - a.tickets) }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000021",
+              "name": "by_priority",
+              "type": "array",
+              "value": "={{ $json.by_priority.filter(g => g.priority).map(g => ({ priority: g.priority, tickets: g.sum_is_ticket })).sort((a, b) => a.priority.localeCompare(b.priority)) }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000022",
+              "name": "by_technician",
+              "type": "array",
+              "value": "={{ $json.by_technician.filter(g => g.technician).map(g => ({ technician: g.technician, tickets: g.sum_is_ticket })).sort((a, b) => b.tickets - a.tickets) }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000017",
+      "name": "Write Weekly Report With AI",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2280,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "=Statistiques du support informatique, semaine {{ $('Build Weekly Statistics').first().json.week }}\nPériode : du {{ DateTime.fromISO($('Build Weekly Statistics').first().json.period_start).setZone($env.TIMEZONE).setLocale('fr').toFormat(\"cccc d LLLL yyyy\") }} au {{ DateTime.fromISO($('Build Weekly Statistics').first().json.period_end).setZone($env.TIMEZONE).setLocale('fr').toFormat(\"cccc d LLLL yyyy\") }}\n- Tickets créés : {{ $('Build Weekly Statistics').first().json.total_tickets }}\n- Tickets résolus ou clos : {{ $('Build Weekly Statistics').first().json.resolved_tickets }}\n- Tickets en retard de SLA (statut late) : {{ $('Build Weekly Statistics').first().json.late_tickets }}\n- Tickets en revue manuelle : {{ $('Build Weekly Statistics').first().json.manual_review_tickets }}\n- Confiance moyenne du triage IA : {{ Math.round($('Build Weekly Statistics').first().json.average_ai_confidence * 100) }} %\n- Par catégorie : {{ $('Build Weekly Statistics').first().json.by_category.map(g => g.category + ' ' + g.tickets).join(', ') || 'aucun' }}\n- Par priorité : {{ $('Build Weekly Statistics').first().json.by_priority.map(g => g.priority + ' ' + g.tickets).join(', ') || 'aucun' }}\n- Par technicien : {{ $('Build Weekly Statistics').first().json.by_technician.map(g => g.technician + ' ' + g.tickets).join(', ') || 'aucun' }}",
+        "hasOutputParser": false,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "=Tu es l'assistant du DSI de Northwind Industries, une PME industrielle de 220 collaborateurs (sites de Lille et Lyon, un tiers en télétravail) dont le support informatique compte trois techniciens.\n\nTa mission : rédiger le rapport hebdomadaire du support informatique à partir des statistiques fournies. Les chiffres ont déjà été calculés : tu les commentes, tu ne les recalcules pas.\n\nRÈGLES\n- Utilise uniquement les chiffres fournis. N'invente aucun chiffre, aucun nom, aucun incident.\n- Écris en français, avec un ton professionnel et factuel, entre 120 et 250 mots.\n- Structure : une phrase de synthèse de la semaine ; puis deux ou trois points d'attention (catégories ou priorités dominantes, tickets en retard de SLA, tickets en revue manuelle, répartition de la charge entre les techniciens) ; puis une ou deux recommandations concrètes et réalistes.\n- Texte brut, en paragraphes courts : pas de Markdown, pas de titre, pas de liste à puces, pas de formule de politesse ni de signature.\n- S'il n'y a aucun ticket sur la période, dis-le simplement en une ou deux phrases."
+            }
+          ]
+        },
+        "batching": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000018",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "geminiApi",
+          "name": "Google Gemini - AI Studio API key (free tier)"
+        }
+      },
+      "parameters": {
+        "modelName": "={{ $env.GEMINI_MODEL }}",
+        "options": {
+          "temperature": 0.3,
+          "maxOutputTokens": 2048
+        }
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000019",
+      "name": "Use AI Report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2540,
+        -120
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000040-0000-4000-8000-000000000023",
+              "name": "report",
+              "type": "string",
+              "value": "={{ $json.text.trim() }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000024",
+              "name": "report_source",
+              "type": "string",
+              "value": "ai"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000025",
+              "name": "ai_error",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000020",
+      "name": "Build Fallback Report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2540,
+        120
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000040-0000-4000-8000-000000000026",
+              "name": "report",
+              "type": "string",
+              "value": "=Semaine {{ $('Build Weekly Statistics').first().json.week }} : {{ $('Build Weekly Statistics').first().json.total_tickets }} ticket(s) créé(s), {{ $('Build Weekly Statistics').first().json.resolved_tickets }} résolu(s) ou clos, {{ $('Build Weekly Statistics').first().json.late_tickets }} en retard de SLA et {{ $('Build Weekly Statistics').first().json.manual_review_tickets }} en revue manuelle.\nCatégorie la plus fréquente : {{ $('Build Weekly Statistics').first().json.by_category[0] ? $('Build Weekly Statistics').first().json.by_category[0].category + ' (' + $('Build Weekly Statistics').first().json.by_category[0].tickets + ')' : 'aucune' }}. Technicien le plus sollicité : {{ $('Build Weekly Statistics').first().json.by_technician[0] ? $('Build Weekly Statistics').first().json.by_technician[0].technician + ' (' + $('Build Weekly Statistics').first().json.by_technician[0].tickets + ')' : 'aucun' }}.\nRapport généré sans IA (service indisponible) : les chiffres ci-dessous restent exacts."
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000027",
+              "name": "report_source",
+              "type": "string",
+              "value": "fallback"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000028",
+              "name": "ai_error",
+              "type": "string",
+              "value": "={{ typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? 'Réponse IA absente') }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000021",
+      "name": "Fetch Existing Weekly Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2780,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "baserowTokenApi": {
+          "id": "baserowNorthwind",
+          "name": "Baserow - Northwind HelpDesk database (API token)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.BASEROW_INTERNAL_URL }}/api/database/rows/table/{{ $env.BASEROW_TABLE_WEEKLYREPORTS }}/",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "baserowTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "user_field_names",
+              "value": "true"
+            },
+            {
+              "name": "filter__week__equal",
+              "value": "={{ $('Build Weekly Statistics').first().json.week }}"
+            },
+            {
+              "name": "size",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000022",
+      "name": "Build Weekly Report Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3000,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0000040-0000-4000-8000-000000000029",
+              "name": "existing_row_id",
+              "type": "number",
+              "value": "={{ $json.results[0]?.id ?? 0 }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000030",
+              "name": "week",
+              "type": "string",
+              "value": "={{ $('Build Weekly Statistics').first().json.week }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000031",
+              "name": "period_start",
+              "type": "string",
+              "value": "={{ $('Build Weekly Statistics').first().json.period_start }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000032",
+              "name": "period_end",
+              "type": "string",
+              "value": "={{ $('Build Weekly Statistics').first().json.period_end }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000033",
+              "name": "total_tickets",
+              "type": "number",
+              "value": "={{ $('Build Weekly Statistics').first().json.total_tickets }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000034",
+              "name": "stats",
+              "type": "string",
+              "value": "={{ JSON.stringify({ resolved_tickets: $('Build Weekly Statistics').first().json.resolved_tickets, late_tickets: $('Build Weekly Statistics').first().json.late_tickets, manual_review_tickets: $('Build Weekly Statistics').first().json.manual_review_tickets, average_ai_confidence: $('Build Weekly Statistics').first().json.average_ai_confidence, by_category: $('Build Weekly Statistics').first().json.by_category, by_priority: $('Build Weekly Statistics').first().json.by_priority, by_technician: $('Build Weekly Statistics').first().json.by_technician, report_source: $('Use AI Report').isExecuted ? 'ai' : 'fallback' }, null, 2) }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000035",
+              "name": "report",
+              "type": "string",
+              "value": "={{ $('Use AI Report').isExecuted ? $('Use AI Report').first().json.report : $('Build Fallback Report').first().json.report }}"
+            },
+            {
+              "id": "a0000040-0000-4000-8000-000000000036",
+              "name": "created_at",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000024",
+      "name": "Check Weekly Report Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6a1f0c2e-0040-4a51-9a10-000000000023",
+              "leftValue": "={{ $json.existing_row_id }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000025",
+      "name": "Update Weekly Report Row",
+      "type": "n8n-nodes-base.baserow",
+      "typeVersion": 1.1,
+      "position": [
+        3460,
+        -120
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "baserowTokenApi": {
+          "id": "baserowNorthwind",
+          "name": "Baserow - Northwind HelpDesk database (API token)"
+        }
+      },
+      "parameters": {
+        "authentication": "databaseToken",
+        "operation": "update",
+        "databaseId": "={{ $env.BASEROW_DATABASE_ID }}",
+        "tableId": "={{ $env.BASEROW_TABLE_WEEKLYREPORTS }}",
+        "rowId": "={{ $json.existing_row_id }}",
+        "dataToSend": "autoMapInputData",
+        "inputsToIgnore": "existing_row_id"
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000026",
+      "name": "Create Weekly Report Row",
+      "type": "n8n-nodes-base.baserow",
+      "typeVersion": 1.1,
+      "position": [
+        3460,
+        120
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "baserowTokenApi": {
+          "id": "baserowNorthwind",
+          "name": "Baserow - Northwind HelpDesk database (API token)"
+        }
+      },
+      "parameters": {
+        "authentication": "databaseToken",
+        "operation": "create",
+        "databaseId": "={{ $env.BASEROW_DATABASE_ID }}",
+        "tableId": "={{ $env.BASEROW_TABLE_WEEKLYREPORTS }}",
+        "dataToSend": "autoMapInputData",
+        "inputsToIgnore": "existing_row_id"
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000027",
+      "name": "Notify Report Recipient",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3700,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "HdSubSendNotify",
+          "cachedResultName": "SUB - Send Notification Email"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "to": "={{ $env.HELPDESK_REPORT_RECIPIENT_NAME }} <{{ $env.HELPDESK_REPORT_RECIPIENT_EMAIL }}>",
+            "subject": "=Rapport hebdomadaire du support IT - semaine {{ $('Build Weekly Statistics').first().json.week }} ({{ $('Build Weekly Statistics').first().json.total_tickets }} tickets)",
+            "body_html": "=<p>Bonjour,</p>\n<p>Voici le rapport du support informatique du {{ DateTime.fromISO($('Build Weekly Statistics').first().json.period_start).setZone($env.TIMEZONE).setLocale('fr').toFormat(\"cccc d LLLL yyyy\") }} au {{ DateTime.fromISO($('Build Weekly Statistics').first().json.period_end).setZone($env.TIMEZONE).setLocale('fr').toFormat(\"cccc d LLLL yyyy\") }}.</p>\n<h3>Chiffres clés</h3>\n<ul>\n<li><b>Tickets créés :</b> {{ $('Build Weekly Statistics').first().json.total_tickets }}</li>\n<li><b>Résolus ou clos :</b> {{ $('Build Weekly Statistics').first().json.resolved_tickets }}</li>\n<li><b>En retard de SLA :</b> {{ $('Build Weekly Statistics').first().json.late_tickets }}</li>\n<li><b>En revue manuelle :</b> {{ $('Build Weekly Statistics').first().json.manual_review_tickets }}</li>\n<li><b>Confiance moyenne du triage IA :</b> {{ Math.round($('Build Weekly Statistics').first().json.average_ai_confidence * 100) }} %</li>\n</ul>\n<h3>Analyse</h3>\n<p>{{ $('Build Weekly Report Row').item.json.report.replace(/\\n+/g, '</p><p>') }}</p>\n<p style=\"color:#777;font-size:12px\">{{ $('Use AI Report').isExecuted ? 'Analyse rédigée par IA (' + $env.GEMINI_MODEL + ') à partir des chiffres ci-dessus.' : 'Analyse générée sans IA (service indisponible).' }}</p>\n<h3>Par catégorie</h3>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse\">\n{{ $('Build Weekly Statistics').first().json.by_category.map(g => '<tr><td>' + g.category + '</td><td align=\"right\">' + g.tickets + '</td></tr>').join('\\n') || '<tr><td>aucun ticket</td></tr>' }}\n</table>\n<h3>Par priorité</h3>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse\">\n{{ $('Build Weekly Statistics').first().json.by_priority.map(g => '<tr><td>' + g.priority + '</td><td align=\"right\">' + g.tickets + '</td></tr>').join('\\n') || '<tr><td>aucun ticket</td></tr>' }}\n</table>\n<h3>Par technicien</h3>\n<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse\">\n{{ $('Build Weekly Statistics').first().json.by_technician.map(g => '<tr><td>' + g.technician + '</td><td align=\"right\">' + g.tickets + '</td></tr>').join('\\n') || '<tr><td>aucun ticket</td></tr>' }}\n</table>\n<p><a href=\"http://localhost:{{ $env.BASEROW_PORT }}/database/{{ $env.BASEROW_DATABASE_ID }}/table/{{ $env.BASEROW_TABLE_WEEKLYREPORTS }}\">Ouvrir l'historique des rapports dans Baserow</a></p>"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "to",
+              "displayName": "to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "body_html",
+              "displayName": "body_html",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6a1f0c2e-0040-4a51-9a10-000000000028",
+      "name": "Log Weekly Report",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3920,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "HdSubLogAuditEvt",
+          "cachedResultName": "SUB - Write Audit Log Entry"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "weekly_report",
+            "outcome": "={{ $json.sent ? 'success' : 'failure' }}",
+            "details": "={{ {\n  week: $('Build Weekly Statistics').first().json.week,\n  total_tickets: $('Build Weekly Statistics').first().json.total_tickets,\n  report_source: $('Use AI Report').isExecuted ? 'ai' : 'fallback',\n  model: $env.GEMINI_MODEL,\n  ai_error: $('Build Fallback Report').isExecuted ? $('Build Fallback Report').first().json.ai_error : null,\n  report_row: $('Build Weekly Report Row').item.json.existing_row_id ? 'updated' : 'created',\n  recipient: $json.to,\n  email_sent: $json.sent,\n  email_error: $json.error || null\n} }}",
+            "source_workflow": "={{ $workflow.name }}",
+            "source_execution_id": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "outcome",
+              "displayName": "outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ticket_row_id",
+              "displayName": "ticket_row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "source_workflow",
+              "displayName": "source_workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "source_execution_id",
+              "displayName": "source_execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every Friday At 5 PM": {
+      "main": [
+        [
+          {
+            "node": "Define Report Period",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Define Report Period": {
+      "main": [
+        [
+          {
+            "node": "Fetch All Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch All Tickets": {
+      "main": [
+        [
+          {
+            "node": "Split Out Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out Tickets": {
+      "main": [
+        [
+          {
+            "node": "Keep Tickets Of The Week",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Tickets Of The Week": {
+      "main": [
+        [
+          {
+            "node": "Flatten Ticket Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten Ticket Fields": {
+      "main": [
+        [
+          {
+            "node": "Compute Key Figures",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Count Tickets By Category",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Count Tickets By Priority",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Count Tickets By Technician",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Key Figures": {
+      "main": [
+        [
+          {
+            "node": "Combine Weekly Statistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count Tickets By Category": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Category Counts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Category Counts": {
+      "main": [
+        [
+          {
+            "node": "Combine Weekly Statistics",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Count Tickets By Priority": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Priority Counts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Priority Counts": {
+      "main": [
+        [
+          {
+            "node": "Combine Weekly Statistics",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Count Tickets By Technician": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Technician Counts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Technician Counts": {
+      "main": [
+        [
+          {
+            "node": "Combine Weekly Statistics",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Combine Weekly Statistics": {
+      "main": [
+        [
+          {
+            "node": "Build Weekly Statistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Weekly Statistics": {
+      "main": [
+        [
+          {
+            "node": "Write Weekly Report With AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Weekly Report With AI",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Weekly Report With AI": {
+      "main": [
+        [
+          {
+            "node": "Use AI Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Fallback Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use AI Report": {
+      "main": [
+        [
+          {
+            "node": "Fetch Existing Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Fallback Report": {
+      "main": [
+        [
+          {
+            "node": "Fetch Existing Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Existing Weekly Report": {
+      "main": [
+        [
+          {
+            "node": "Build Weekly Report Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Weekly Report Row": {
+      "main": [
+        [
+          {
+            "node": "Check Weekly Report Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Weekly Report Exists": {
+      "main": [
+        [
+          {
+            "node": "Update Weekly Report Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Weekly Report Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Weekly Report Row": {
+      "main": [
+        [
+          {
+            "node": "Notify Report Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Weekly Report Row": {
+      "main": [
+        [
+          {
+            "node": "Notify Report Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Report Recipient": {
+      "main": [
+        [
+          {
+            "node": "Log Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "HdW0ErrorHandler",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {}
+}

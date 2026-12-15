@@ -11,7 +11,7 @@ Les passages `{{ ... }}` sont des expressions n8n évaluées avant l'appel au mo
 | Modèle | `$env.GEMINI_MODEL` (par défaut `models/gemini-3.5-flash-lite` : quotas gratuits les plus larges, suffisant pour de la classification) | modifiable sans toucher aux workflows |
 | Credential n8n | « Google Gemini - AI Studio API key (free tier) » | clé lue dans `.env` (`GEMINI_API_KEY`) par `scripts/n8n-import.*` |
 
-## W1 - Classification du ticket (`Classify Ticket With AI`)
+## W1 - Classification du ticket (`Classify Ticket With AI`, workflow « W1 - Create Ticket From Form, Classify With AI And Assign Technician »)
 
 - **Type de nœud** : Basic LLM Chain (`chainLlm`), **pas un agent** : la classification est une tâche déterministe à une seule étape, sans outil à appeler dynamiquement. Un agent ajouterait du coût, de la latence et de l'imprévisibilité sans bénéfice.
 - **Modèle** : `Gemini Chat Model`, `temperature = 0` (même demande, même classement), `maxOutputTokens = 2048` (marge pour le raisonnement interne du modèle).
@@ -121,4 +121,44 @@ Demande à classer :
   "required_skill": "network",
   "needs_human_review": false
 }
+```
+
+## W4 - Rapport hebdomadaire (`Write Weekly Report With AI`, workflow « W4 - Send Weekly Report Every Friday »)
+
+- **Type de nœud** : Basic LLM Chain, **pas un agent** et **pas de sortie structurée** : la tâche est de la rédaction libre à partir de données déjà calculées, sans outil à appeler.
+- **Séparation calcul / rédaction** : tous les chiffres sont calculés avant l'appel par des nœuds natifs (Summarize, Aggregate, Merge). Le modèle ne fait que commenter ; les chiffres du mail et de Baserow ne dépendent jamais de lui.
+- **Modèle** : `Gemini Chat Model`, `temperature = 0.3` (un peu de variété de formulation, pas d'invention), `maxOutputTokens = 2048`.
+- **Robustesse** : 3 tentatives espacées de 5 s, puis sortie d'erreur → `Build Fallback Report` (texte construit par un modèle fixe à partir des mêmes chiffres). AuditLog `weekly_report` avec `report_source = ai | fallback`.
+- **Format des données envoyées** : texte simple ligne par ligne, sans JSON, pour qu'aucune accolade ne soit interprétée comme variable du gabarit de prompt.
+
+### Message système
+
+```text
+Tu es l'assistant du DSI de Northwind Industries, une PME industrielle de 220 collaborateurs (sites de Lille et Lyon, un tiers en télétravail) dont le support informatique compte trois techniciens.
+
+Ta mission : rédiger le rapport hebdomadaire du support informatique à partir des statistiques fournies. Les chiffres ont déjà été calculés : tu les commentes, tu ne les recalcules pas.
+
+RÈGLES
+- Utilise uniquement les chiffres fournis. N'invente aucun chiffre, aucun nom, aucun incident.
+- Écris en français, avec un ton professionnel et factuel, entre 120 et 250 mots.
+- Structure : une phrase de synthèse de la semaine ; puis deux ou trois points d'attention (catégories ou priorités dominantes, tickets en retard de SLA, tickets en revue manuelle, répartition de la charge entre les techniciens) ; puis une ou deux recommandations concrètes et réalistes.
+- Texte brut, en paragraphes courts : pas de Markdown, pas de titre, pas de liste à puces, pas de formule de politesse ni de signature.
+- S'il n'y a aucun ticket sur la période, dis-le simplement en une ou deux phrases.
+```
+
+### Message utilisateur
+
+`S` désigne `$('Build Weekly Statistics').first().json` (statistiques de la période).
+
+```text
+Statistiques du support informatique, semaine {{ S.week }}
+Période : du {{ DateTime.fromISO(S.period_start).setZone($env.TIMEZONE).setLocale('fr').toFormat("cccc d LLLL yyyy") }} au {{ DateTime.fromISO(S.period_end).setZone($env.TIMEZONE).setLocale('fr').toFormat("cccc d LLLL yyyy") }}
+- Tickets créés : {{ S.total_tickets }}
+- Tickets résolus ou clos : {{ S.resolved_tickets }}
+- Tickets en retard de SLA (statut late) : {{ S.late_tickets }}
+- Tickets en revue manuelle : {{ S.manual_review_tickets }}
+- Confiance moyenne du triage IA : {{ Math.round(S.average_ai_confidence * 100) }} %
+- Par catégorie : {{ S.by_category.map(g => g.category + ' ' + g.tickets).join(', ') || 'aucun' }}
+- Par priorité : {{ S.by_priority.map(g => g.priority + ' ' + g.tickets).join(', ') || 'aucun' }}
+- Par technicien : {{ S.by_technician.map(g => g.technician + ' ' + g.tickets).join(', ') || 'aucun' }}
 ```

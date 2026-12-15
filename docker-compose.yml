@@ -17,6 +17,9 @@ x-env-files: &env-files
     required: false
 
 x-n8n-environment: &n8n-environment
+  # N8N_PORT (.env) is the port on the host; n8n reads a variable with the same name as its own
+  # listening port, so it is forced back to 5678 inside the container.
+  N8N_PORT: "5678"
   DB_TYPE: postgresdb
   DB_POSTGRESDB_HOST: postgres
   DB_POSTGRESDB_PORT: 5432
