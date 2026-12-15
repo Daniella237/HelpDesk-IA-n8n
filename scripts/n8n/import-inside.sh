@@ -51,11 +51,12 @@ n8n import:workflow --separate --input=/home/node/workflows
 
 # Publish (activate) the workflows: sub-workflows first (n8n refuses to publish a workflow whose
 # sub-workflows are not published), then the error workflow W0, then the other workflows.
-# Order = file names sorted ("SUB - ..." < "W0 - ..." < "W1 - ..."); the id is read inside each file.
+# Order: SUB, W0, then W2/W3/W4, then W1 last (W1 calls W2). The id is read inside each file.
 # A running n8n instance picks the change up on restart (done by scripts/n8n-import.*).
 for id in $(node -e '
   const fs = require("fs"), dir = "/home/node/workflows";
-  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort())
+  const rank = (f) => f.startsWith("SUB ") ? 0 : f.startsWith("W0 ") ? 1 : f.startsWith("W1 ") ? 9 : 2;
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)))
     console.log(JSON.parse(fs.readFileSync(dir + "/" + f, "utf8")).id);
 '); do
   n8n publish:workflow --id="$id" 2>&1 | grep -iE "publish|error|cannot" || true
