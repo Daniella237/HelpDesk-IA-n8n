@@ -22,12 +22,14 @@ docker compose up -d
 if ($LASTEXITCODE -ne 0) { throw 'docker compose up failed' }
 
 Write-Host 'Waiting for services to be healthy...'
-for ($i = 0; $i -lt 60; $i++) {
+$ready = $false
+for ($i = 0; $i -lt 120; $i++) {
     $n8n = docker compose ps n8n --format '{{.Health}}'
     $baserow = docker compose ps baserow --format '{{.Health}}'
-    if ($n8n -eq 'healthy' -and $baserow -eq 'healthy') { break }
+    if ($n8n -eq 'healthy' -and $baserow -eq 'healthy') { $ready = $true; break }
     Start-Sleep -Seconds 5
 }
+if (-not $ready) { throw 'n8n or Baserow did not become healthy in time. Check: docker compose logs baserow' }
 
 Write-Host 'Seeding Baserow (idempotent: existing data is kept)...'
 docker compose run --rm seed

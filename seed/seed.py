@@ -87,6 +87,7 @@ def wait_for_baserow(api, timeout_minutes=20):
     while time.time() - started < timeout_minutes * 60:
         try:
             api.call("GET", "/api/settings/")
+            print(f"- Baserow is reachable ({BASE_URL})")
             return
         except Exception:
             elapsed = int(time.time() - started)
@@ -344,12 +345,17 @@ def main():
     database = next((a for a in applications if a["type"] == "database" and a["name"] == database_name), None)
 
     if database and not reset:
-        print(f"- Database '{database_name}' already exists: nothing recreated (use --reset to rebuild it)")
-        tables = {tb["name"]: tb["id"] for tb in database["tables"]}
-        ensure_later_fields(api, tables)
-        write_env(database["id"], {key: tables.get(name, "") for key, name in TABLE_NAMES.items()},
-                  ensure_api_token(api, workspace["id"]))
-        return
+        listed = api.call("GET", f"/api/database/tables/database/{database['id']}/") or []
+        tables = {tb["name"]: tb["id"] for tb in listed}
+        if set(TABLE_NAMES.values()).issubset(tables):
+            print(f"- Database '{database_name}' already exists: nothing recreated (use --reset to rebuild it)")
+            ensure_later_fields(api, tables)
+            write_env(database["id"], {key: tables[name] for key, name in TABLE_NAMES.items()},
+                      ensure_api_token(api, workspace["id"]))
+            return
+        print(f"- Database '{database_name}' is incomplete: rebuilding it")
+        api.call("DELETE", f"/api/applications/{database['id']}/")
+        database = None
 
     if database:
         api.call("DELETE", f"/api/applications/{database['id']}/")

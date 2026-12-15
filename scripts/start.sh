@@ -22,12 +22,17 @@ fi
 docker compose up -d
 
 echo "Waiting for services to be healthy..."
-for i in $(seq 1 60); do
+ready=0
+for i in $(seq 1 120); do
   n8n=$(docker compose ps n8n --format '{{.Health}}')
   baserow=$(docker compose ps baserow --format '{{.Health}}')
-  if [ "$n8n" = "healthy" ] && [ "$baserow" = "healthy" ]; then break; fi
+  if [ "$n8n" = "healthy" ] && [ "$baserow" = "healthy" ]; then ready=1; break; fi
   sleep 5
 done
+if [ "$ready" != "1" ]; then
+  echo "n8n or Baserow did not become healthy in time. Check: docker compose logs baserow" >&2
+  exit 1
+fi
 
 echo "Seeding Baserow (idempotent: existing data is kept)..."
 docker compose run --rm seed
