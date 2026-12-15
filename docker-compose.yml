@@ -28,7 +28,8 @@ x-n8n-environment: &n8n-environment
   DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
   GENERIC_TIMEZONE: ${TIMEZONE:-Europe/Paris}
   TZ: ${TIMEZONE:-Europe/Paris}
-  WEBHOOK_URL: http://localhost:${N8N_PORT:-5678}/
+  WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:${N8N_PORT:-5678}/}
+  N8N_PROXY_HOPS: "1"
   N8N_SECURE_COOKIE: "false"
   N8N_DIAGNOSTICS_ENABLED: "false"
   N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
@@ -55,9 +56,9 @@ services:
     ports:
       - "${BASEROW_PORT:-8080}:80"
     environment:
-      BASEROW_PUBLIC_URL: http://localhost:${BASEROW_PORT:-8080}
+      BASEROW_PUBLIC_URL: ${BASEROW_PUBLIC_URL:-http://localhost:${BASEROW_PORT:-8080}}
       # lets n8n call Baserow by its Docker name (http://baserow), otherwise 404
-      BASEROW_EXTRA_PUBLIC_URLS: http://baserow
+      BASEROW_EXTRA_PUBLIC_URLS: ${BASEROW_EXTRA_PUBLIC_URLS:-http://baserow}
       TZ: ${TIMEZONE:-Europe/Paris}
     volumes:
       - baserow_data:/baserow/data
