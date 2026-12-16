@@ -20,7 +20,7 @@
         "authentication": "none",
         "initialMessages": "Bonjour ! Je suis l'assistant IT de Northwind Industries.\nPosez-moi vos questions sur la base de connaissances interne (VPN, mot de passe, MFA, matériel, licences, Outlook, Wi-Fi, imprimante, onboarding…) ou sur le suivi des tickets dans Baserow (non traités, traités, retards SLA, brouillons, charge des techniciens).",
         "options": {
-          "title": "Northwind IT HelpDesk — Assistant Base de Connaissances & Suivi",
+          "title": "Northwind IT HelpDesk — Assistant Base de Connaissances et Suivi",
           "subtitle": "Réponses générées uniquement à partir de Baserow (KnowledgeBase, Tickets, Technicians, Replies), avec citation des sources.",
           "inputPlaceholder": "Ex. : Comment configurer le VPN ? | Quels tickets n'ont pas été traités ?",
           "responseMode": "lastNode",
